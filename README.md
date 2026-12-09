@@ -36,20 +36,39 @@ Die Bausteine können weiterhin verschoben, skaliert, gedreht, verbunden, kopier
 Wie andere draw.io-Stile lässt sich dieser Schutz über die Stil- oder XML-Bearbeitung
 bewusst ändern.
 
-Für jede vorhandene **Klappe** und jedes **Drehbare Teil** wird nach jedem empfangenen
+Zusätzlich steht **Schnittstelle** als Kreis (40 × 40, festes Seitenverhältnis) bereit.
+Den Namen direkt per Doppelklick bearbeiten, z. B. „TCP“, „Service“, „Web Interface“,
+„Feldbus“ oder „EtherCAT“. Er wird als normale Beschriftung gespeichert.
+Die Beschriftung wird nach jedem empfangenen Diagrammstand außen positioniert:
+
+| Position zum Gerät | Textposition | Ausrichtung |
+| --- | --- | --- |
+| Links | Links vom Kreis | Rechtsbündig |
+| Oben | Über dem Kreis | Zentriert |
+| Rechts | Rechts vom Kreis | Linksbündig |
+| Unten | Unter dem Kreis | Zentriert |
+
+Die Mittelpunkte der Elemente bestimmen die Richtung: `abs(dx) >= abs(dy)`
+bedeutet horizontal (horizontal gewinnt bei Gleichstand), sonst vertikal.
+Bei identischen Mittelpunkten wird rechts gewählt. Elternpositionen von Gruppen
+werden mitgerechnet. Namen bleiben beim Wechsel der Textposition unverändert.
+Die Anpassung erfolgt mit der nächsten Autosave-Nachricht des Editors.
+
+Für jede vorhandene **Klappe**, jedes **Drehbare Teil** und jede **Schnittstelle** wird nach jedem empfangenen
 Diagrammstand geprüft, ob auf derselben Seite eine vollständig angedockte Verbindung
 zum **Gerät** besteht. Fehlt sie – nach Einfügen, Löschen einer Kante oder Lösen eines
 oder beider Enden – entsteht automatisch eine neue Verbindung. Die Prüfung gilt
 auch nach Verschieben und beim Laden vorhandener Komponenten. Dabei zählen die
 Referenzen beider Enden auf die Elemente; eine nur optisch anliegende Linie genügt nicht.
 Eine intakte Verbindung wird beibehalten, auch wenn ihre Richtung umgekehrt ist.
-Sie folgt beim Verschieben und wird mit rechtwinkligem Verlauf, durchgezogener
-schwarzer Linie und ohne Pfeilspitzen neu angelegt.
+Sie folgt beim Verschieben und wird mit rechtwinkligem Verlauf und ohne Pfeilspitzen
+neu angelegt: durchgezogen für Komponenten, gestrichelt für Schnittstellen.
+Auch beim Umstecken automatischer Kanten wird der passende Linientyp gesetzt.
 Der gesperrte Geräteblock bleibt dabei gegen manuelles Bearbeiten geschützt.
 Die Vorlagen tragen dafür das Datenfeld `componentType`; ältere Bausteine werden
 zusätzlich über `DisplayText` erkannt. Auf Seiten ohne Geräteblock wird keine
 Verbindung erzeugt. Automatisch erzeugte Kanten werden entfernt, sobald sie nicht
-mehr Gerät und eine unterstützte Komponente verbinden – auch wenn beide Enden an
+mehr Gerät und eine unterstützte Komponente oder Schnittstelle verbinden – auch wenn beide Enden an
 existierende Elemente angedockt sind, etwa nach Umstecken auf eine andere Komponente.
 Manuell angelegte Linien bleiben erhalten. Nur eine Reparatur wird gleichzeitig gesendet,
 damit aufeinanderfolgende Editor-Nachrichten keine doppelten Verbindungen erzeugen.
@@ -80,14 +99,15 @@ document.addEventListener("diagram-change", ({ detail }) => {
 
 Vor `init` wird über `configure=1` und eine `configure`-Nachricht die eigene
 Bibliothek aus `EDITOR_CONFIG` geladen. Ihre Vorlagen sind direkt in der HTML-Datei
-definiert (`KLAPPE_XML`, `DREHBARES_TEIL_XML`); es wird keine weitere Bibliotheksdatei benötigt.
+definiert (`KLAPPE_XML`, `DREHBARES_TEIL_XML`, `SCHNITTSTELLE_XML`); es wird keine weitere Bibliotheksdatei benötigt.
 
 Der Editor erhält nach `init` eine `load`-Nachricht mit XML, `autosave: 1`, `diffSync: true` und einer initialen `viewbox`, die den Geräteblock mittig in der Zeichenfläche zeigt.
 Bei Änderungen liefert er `{ event: "autosave", xml: "…" }` über `postMessage`.
 Die Seite prüft `origin` und `source`, liest alle Diagrammseiten und vergleicht Formen und Kanten anhand von Seiten-ID und Element-ID.
 Eigene Attribute an `object`-/`UserObject`-Wrappern werden ebenfalls erfasst.
 Komprimierte Diagrammseiten werden mit der nativen `DecompressionStream`-API entpackt.
-`buildConnectionPatch()` stellt fehlende Verbindungen über den Embed-Befehl `patch` wieder her, ohne
+`buildConnectionPatch()` stellt fehlende Verbindungen wieder her und aktualisiert
+Schnittstellenbeschriftungen sowie Linientypen über den Embed-Befehl `patch`, ohne
 das Diagramm neu zu laden. Nach der Bestätigung wird der aktuelle XML-Stand per
 `export` übernommen, damit Protokoll und Download auch die neuen Kanten enthalten.
 
@@ -103,7 +123,7 @@ Protokolldokumentation: https://www.drawio.com/docs/reference/embed-mode/
 
 ## Prüfen
 
-Die Verbindungslogik lässt sich ohne zusätzliche Pakete prüfen:
+Verbindungslogik und Schnittstellenbeschriftung lassen sich ohne zusätzliche Pakete prüfen:
 
 ```sh
 node --test tests/auto-connections.test.cjs

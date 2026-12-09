@@ -94,6 +94,14 @@
         </mxCell>
       </object>
     </root></mxGraphModel>`;
+    const SCHNITTSTELLE_XML = `<mxGraphModel><root>
+      <mxCell id="0"/><mxCell id="1" parent="0"/>
+      <object id="schnittstelle" label="Schnittstelle" componentType="schnittstelle">
+        <mxCell vertex="1" parent="1" style="ellipse;html=1;whiteSpace=nowrap;overflow=visible;aspect=fixed;rotatable=0;editable=1;labelPosition=left;verticalLabelPosition=middle;align=right;verticalAlign=middle;spacing=6;labelPerimeter=0;">
+          <mxGeometry width="40" height="40" as="geometry"/>
+        </mxCell>
+      </object>
+    </root></mxGraphModel>`;
     const EDITOR_CONFIG = {
       override: true,
       defaultLibraries: "bausteine",
@@ -115,7 +123,8 @@
             expand: true,
             data: [
               { xml: KLAPPE_XML, w: 120, h: 60, title: "Klappe", tags: "klappe rounded rectangle" },
-              { xml: DREHBARES_TEIL_XML, w: 120, h: 60, title: "Drehbares Teil", tags: "drehbares teil rounded rectangle" }
+              { xml: DREHBARES_TEIL_XML, w: 120, h: 60, title: "Drehbares Teil", tags: "drehbares teil rounded rectangle" },
+              { xml: SCHNITTSTELLE_XML, w: 40, h: 40, title: "Schnittstelle", tags: "schnittstelle interface tcp service feldbus ethercat circle" }
             ]
           }]
         }]
@@ -228,6 +237,7 @@
               ...geometry,
               attributes: attributes(geometryNode, ["x", "y", "width", "height"])
             } : null,
+            rawStyle: cell.getAttribute("style") || "",
             style: styleProperties(cell.getAttribute("style") || ""),
             attributes: {
               cell: attributes(cell, ["id", "value", "style"]),
@@ -245,22 +255,74 @@
     const DEVICE_ID = "geraet";
     const DEVICE_CONNECTION_STYLE = "edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;startArrow=none;endArrow=none;dashed=0;strokeColor=#000000;strokeWidth=1;";
 
-    // Für jede vorhandene Komponente eine vollständig angedockte Geräteverbindung sicherstellen.
+    function deviceElementType(element) {
+      if (element?.type !== "vertex" || element.id === DEVICE_ID) return null;
+      const data = element.attributes.data;
+      if (["klappe", "drehbares-teil", "schnittstelle"].includes(data.componentType)) return data.componentType;
+      if (!data.componentType && data.DisplayText === "Klappe") return "klappe";
+      if (!data.componentType && data.DisplayText === "Drehbares Teil") return "drehbares-teil";
+      return null;
+    }
+
+    function elementCenter(element, snapshot) {
+      let x = element.size.width / 2;
+      let y = element.size.height / 2;
+      let current = element;
+      const visited = new Set();
+      while (current && !visited.has(current.id)) {
+        visited.add(current.id);
+        const parent = snapshot.get(JSON.stringify([current.pageId, current.attributes.cell.parent]));
+        const relative = current.geometry?.attributes.relative === "1" && parent;
+        x += current.position.x * (relative ? parent.size.width : 1);
+        y += current.position.y * (relative ? parent.size.height : 1);
+        if (relative) {
+          const offset = current.geometry.children.find(child => child.tag === "mxPoint" && child.attributes.as === "offset");
+          x += Number(offset?.attributes.x || 0);
+          y += Number(offset?.attributes.y || 0);
+        }
+        current = parent;
+      }
+      return { x, y };
+    }
+
+    function interfaceLabelStyle(element, device, snapshot) {
+      const center = elementCenter(element, snapshot);
+      const deviceCenter = elementCenter(device, snapshot);
+      const dx = center.x - deviceCenter.x;
+      const dy = center.y - deviceCenter.y;
+      const horizontal = Math.abs(dx) >= Math.abs(dy);
+      return {
+        labelPosition: horizontal ? (dx < 0 ? "left" : "right") : "center",
+        verticalLabelPosition: horizontal ? "middle" : (dy < 0 ? "top" : "bottom"),
+        align: horizontal ? (dx < 0 ? "right" : "left") : "center",
+        verticalAlign: horizontal ? "middle" : (dy < 0 ? "bottom" : "top"),
+        spacing: "6", labelPerimeter: "0", whiteSpace: "nowrap", overflow: "visible"
+      };
+    }
+
+    // Bestehende Stilreihenfolge und benannte Formen wie "ellipse" beibehalten.
+    function withStyle(element, updates) {
+      const kept = element.rawStyle.split(";").filter(part => part &&
+        !Object.hasOwn(updates, part.split("=", 1)[0]));
+      return [...kept, ...Object.entries(updates).map(([key, value]) => `${key}=${value}`)].join(";") + ";";
+    }
+
+    // Für jede vorhandene Komponente / Schnittstelle eine vollständig angedockte Geräteverbindung sicherstellen.
     // Geometriepunkte allein gelten nicht als Verbindung; beide Terminal-IDs müssen passen.
     function buildConnectionPatch(after) {
       const keyFor = (pageId, id) => JSON.stringify([pageId, id]);
       const edges = [...after.values()].filter(element => element.type === "edge");
-      const isComponent = element => {
-        if (element?.type !== "vertex" || element.id === DEVICE_ID) return false;
-        const data = element.attributes.data;
-        // Auch Bausteine aus den älteren Vorlagen ohne componentType erkennen.
-        return ["klappe", "drehbares-teil"].includes(data.componentType) ||
-          (!data.componentType && ["Klappe", "Drehbares Teil"].includes(data.DisplayText));
-      };
+      const isEndpoint = element => deviceElementType(element) !== null;
       const pages = new Map();
       const pageChanges = pageId => {
         if (!pages.has(pageId)) pages.set(pageId, { cells: { i: [], r: [] } });
         return pages.get(pageId).cells;
+      };
+      const updateStyle = (element, expected) => {
+        if (Object.entries(expected).every(([key, value]) => element.style[key] === value)) return;
+        const cells = pageChanges(element.pageId);
+        cells.u ??= Object.create(null);
+        cells.u[element.id] = { style: withStyle(element, expected) };
       };
 
       for (const edge of edges) {
@@ -268,17 +330,24 @@
         const { source, target } = edge.attributes.cell;
         const sourceElement = after.get(keyFor(edge.pageId, source));
         const targetElement = after.get(keyFor(edge.pageId, target));
-        // Automatische Kanten dürfen ausschließlich Gerät und Komponente verbinden.
+        // Automatische Kanten dürfen ausschließlich Gerät und Komponente / Schnittstelle verbinden.
         // Zwei gültige Endpunkt-IDs reichen nach dem Umstecken nicht aus.
-        const valid = (source === DEVICE_ID && sourceElement?.type === "vertex" && isComponent(targetElement)) ||
-          (target === DEVICE_ID && targetElement?.type === "vertex" && isComponent(sourceElement));
-        if (!valid) pageChanges(edge.pageId).r.push(edge.id);
+        const valid = (source === DEVICE_ID && sourceElement?.type === "vertex" && isEndpoint(targetElement)) ||
+          (target === DEVICE_ID && targetElement?.type === "vertex" && isEndpoint(sourceElement));
+        if (!valid) {
+          pageChanges(edge.pageId).r.push(edge.id);
+        } else {
+          const endpoint = source === DEVICE_ID ? targetElement : sourceElement;
+          updateStyle(edge, { dashed: deviceElementType(endpoint) === "schnittstelle" ? "1" : "0" });
+        }
       }
 
       for (const element of after.values()) {
-        if (!isComponent(element)) continue;
+        if (!isEndpoint(element)) continue;
         const device = after.get(keyFor(element.pageId, DEVICE_ID));
         if (!device || device.type !== "vertex" || element.id === DEVICE_ID) continue;
+        const isInterface = deviceElementType(element) === "schnittstelle";
+        if (isInterface) updateStyle(element, interfaceLabelStyle(element, device, after));
         const connected = edges.some(edge => {
           const { source, target } = edge.attributes.cell;
           return edge.pageId === element.pageId &&
@@ -292,7 +361,7 @@
         pageChanges(element.pageId).i.push({
           id, edge: 1, parent: device.attributes.cell.parent,
           source: DEVICE_ID, target: element.id,
-          style: DEVICE_CONNECTION_STYLE,
+          style: isInterface ? DEVICE_CONNECTION_STYLE.replace("dashed=0;", "dashed=1;") : DEVICE_CONNECTION_STYLE,
           geometry: '<mxGeometry relative="1" as="geometry"/>',
           xmlValue: '<object label="" autoDeviceConnection="1"/>'
         });
