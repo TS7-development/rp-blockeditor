@@ -10,9 +10,7 @@ function loadApp() {
   const contentWindow = { postMessage: message => messages.push(JSON.parse(message)) };
   let listener;
   const context = vm.createContext({
-    console,
-    setTimeout: () => 0,
-    clearTimeout: () => {},
+    console: { error() {} }, setTimeout: () => 0, clearTimeout() {},
     document: {
       getElementById(id) {
         if (!elements.has(id)) elements.set(id, { dataset: {}, addEventListener() {}, contentWindow });
@@ -25,7 +23,7 @@ function loadApp() {
   vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], context);
   return {
     context, messages,
-    build: (...args) => JSON.parse(JSON.stringify(vm.runInContext('buildConnectionPatch', context)(...args))),
+    build: state => JSON.parse(JSON.stringify(vm.runInContext('buildConnectionPatch', context)(state))),
     receive: data => listener({ origin: 'https://embed.diagrams.net', source: contentWindow, data }),
     flush: () => vm.runInContext('messageQueue', context)
   };
@@ -43,9 +41,31 @@ const device = vertex('geraet');
 const flap = vertex('flap', 'klappe');
 const rotating = vertex('rotating', 'drehbares-teil');
 
-test('Verbindet beide neuen Bausteintypen mit echten Endpunktreferenzen und gewünschtem Stil', () => {
-  const patch = loadApp().build(snapshot(device), snapshot(device, flap, rotating));
-  assert.equal(patch.u.page.cells.i.length, 2);
+for (const component of [flap, rotating]) {
+  for (const [scenario, source, target] of [
+    ['vom Gerät gelöst', undefined, component.id],
+    ['von der Komponente gelöst', 'geraet', undefined],
+    ['an beiden Enden gelöst', undefined, undefined],
+    ['auf ein anderes Element umgesteckt', 'geraet', 'other']
+  ]) {
+    test(`${component.attributes.data.componentType}: Verbindung wird ${scenario} ersetzt`, () => {
+      const broken = edge('broken', source, target, true);
+      const patch = loadApp().build(snapshot(device, component, vertex('other'), broken));
+      assert.equal(patch.u.page.cells.i.length, 1);
+      assert.equal(patch.u.page.cells.i[0].source, 'geraet');
+      assert.equal(patch.u.page.cells.i[0].target, component.id);
+      if (!source || !target) assert.deepEqual(patch.u.page.cells.r, ['broken']);
+    });
+  }
+  test(`${component.attributes.data.componentType}: Gelöschte oder bisher fehlende Kante wird neu angelegt`, () => {
+    const patch = loadApp().build(snapshot(device, component));
+    assert.equal(patch.u.page.cells.i.length, 1);
+    assert.equal(patch.u.page.cells.i[0].target, component.id);
+  });
+}
+
+test('Prüft alle bestehenden Komponenten gleichzeitig und behält den gewünschten Kantenstil', () => {
+  const patch = loadApp().build(snapshot(device, flap, rotating));
   assert.deepEqual(patch.u.page.cells.i.map(el => [el.source, el.target, el.parent]), [
     ['geraet', 'flap', 'layer'], ['geraet', 'rotating', 'layer']
   ]);
@@ -61,68 +81,125 @@ test('Verbindet beide neuen Bausteintypen mit echten Endpunktreferenzen und gew�
   }
 });
 
-test('Ignoriert Initialstand, vorhandene Elemente und fremde Formen', () => {
+test('Behält intakte Verbindungen, auch nach Verschieben und bei umgekehrter Richtung', () => {
   const { build } = loadApp();
-  assert.equal(build(null, snapshot(device, flap)), null);
-  assert.equal(build(snapshot(device, flap), snapshot(device, flap)), null);
-  assert.equal(build(snapshot(device), snapshot(device, vertex('other'))), null);
-});
-
-test('Erzeugt keine zweite Kante, auch bei umgekehrter Verbindung oder kopierten Kanten', () => {
-  const { build } = loadApp();
-  for (const existing of [edge('e', 'geraet', 'flap'), edge('e', 'flap', 'geraet')]) {
-    assert.equal(build(snapshot(device), snapshot(device, flap, existing)), null);
+  for (const existing of [edge('e', 'geraet', 'flap', true), edge('e', 'flap', 'geraet')]) {
+    assert.equal(build(snapshot(device, flap, existing)), null);
+    const moved = { ...flap, position: { x: 700, y: 200 } };
+    assert.equal(build(snapshot(device, moved, existing)), null);
   }
 });
 
-test('Verbindet nur zum Gerät derselben Seite und verwendet dessen Ebene', () => {
+test('Eine optisch anliegende Kante mit bloßem Endpunkt genügt nicht', () => {
+  const detached = edge('manual', 'geraet', undefined);
+  detached.geometry = { children: [{ tag: 'mxPoint', attributes: { x: '10', y: '10', as: 'targetPoint' } }] };
+  const patch = loadApp().build(snapshot(device, flap, detached));
+  assert.equal(patch.u.page.cells.i[0].target, 'flap');
+  assert.deepEqual(patch.u.page.cells.r, []);
+});
+
+test('Erkennt auch ältere Komponenten ohne componentType und ignoriert fremde Formen', () => {
+  const { build } = loadApp();
+  const legacy = vertex('legacy');
+  legacy.attributes.data.DisplayText = 'Drehbares Teil';
+  assert.equal(build(snapshot(device, legacy)).u.page.cells.i[0].target, 'legacy');
+  assert.equal(build(snapshot(device, vertex('other'))), null);
+});
+
+test('Verbindet ausschließlich zum Gerät derselben Seite und verwendet dessen Ebene', () => {
   const { build } = loadApp();
   const otherFlap = vertex('flap', 'klappe', 'other');
-  assert.equal(build(snapshot(device), snapshot(device, otherFlap)), null);
+  assert.equal(build(snapshot(device, otherFlap)), null);
   const otherDevice = vertex('geraet', null, 'other');
   otherDevice.attributes.cell.parent = 'other-layer';
-  const patch = build(snapshot(device, otherDevice), snapshot(device, otherDevice, flap, otherFlap));
+  const patch = build(snapshot(device, otherDevice, flap, otherFlap));
   assert.equal(patch.u.page.cells.i.length, 1);
   assert.equal(patch.u.other.cells.i[0].parent, 'other-layer');
 });
 
-test('Entfernt verwaiste automatische Kanten nach Löschen oder Undo, lässt manuelle Kanten bestehen', () => {
-  const { build } = loadApp();
+test('Entfernt nur verwaiste automatische Kanten nach Löschen der Komponente oder Undo', () => {
   const automatic = edge('auto', 'geraet', 'flap', true);
   const manual = edge('manual', 'geraet', 'flap');
-  const patch = build(snapshot(device, flap, automatic, manual), snapshot(device, automatic, manual));
+  const patch = loadApp().build(snapshot(device, automatic, manual));
   assert.deepEqual(patch.u.page.cells.r, ['auto']);
   assert.deepEqual(patch.u.page.cells.i, []);
 });
 
-test('Redo erzeugt wieder genau eine Verbindung und Kollisionen mit bestehenden IDs werden vermieden', () => {
-  const { build } = loadApp();
-  const collision = vertex('auto-device-flap');
-  const patch = build(snapshot(device, collision), snapshot(device, collision, flap));
+test('Vermeidet ID-Kollisionen beim Ersetzen einer abgedockten Kante', () => {
+  const collision = edge('auto-device-flap', 'geraet', undefined, true);
+  const patch = loadApp().build(snapshot(device, flap, collision));
   assert.equal(patch.u.page.cells.i[0].id, 'auto-device-flap-auto');
-  const restored = edge('auto-device-flap-auto', 'geraet', 'flap', true);
-  assert.equal(build(snapshot(device, collision), snapshot(device, collision, flap, restored)), null);
+  assert.deepEqual(patch.u.page.cells.r, ['auto-device-flap']);
 });
 
-test('Patch-Bestätigung fordert XML an; Export aktualisiert Hostzustand ohne Patch-Schleife', async () => {
+function prepareSyncApp() {
   const app = loadApp();
   vm.runInContext(`
     createSnapshot = async xml => new Map(JSON.parse(xml).map(el => [JSON.stringify([el.pageId, el.id]), el]));
     diagramContent = async xml => JSON.parse(xml);
     reportChange = () => {};
   `, app.context);
-  const initial = JSON.stringify([device]);
-  const added = JSON.stringify([device, flap]);
-  const connected = JSON.stringify([device, flap, edge('auto-device-flap', 'geraet', 'flap', true)]);
-  await vm.runInContext('receiveXml', app.context)(initial);
-  await vm.runInContext('receiveXml', app.context)(added);
+  app.update = elements => vm.runInContext('receiveXml', app.context)(JSON.stringify(elements));
+  app.export = async (elements, requestId = 'device-connections') => {
+    app.receive({ event: 'export', xml: JSON.stringify(elements), message: { requestId } });
+    await app.flush();
+  };
+  return app;
+}
+
+test('Mehrere Autosaves ohne Bestätigung erzeugen nur einen Reparatur-Patch', async () => {
+  const app = prepareSyncApp();
+  await app.update([device, flap]);
+  await app.update([device, flap]);
+  await app.update([device, flap, rotating]);
   assert.equal(app.messages.length, 1);
-  assert.equal(app.messages[0].action, 'patch');
   app.receive({ event: 'patch', message: { requestId: 'device-connections' } });
   await app.flush();
   assert.deepEqual(app.messages[1], { action: 'export', format: 'xml', requestId: 'device-connections' });
-  app.receive({ event: 'export', xml: connected, message: { requestId: 'device-connections' } });
+  // Die Antwort enthält die erste Reparatur und einen währenddessen hinzugefügten Baustein.
+  await app.export([device, flap, rotating, edge('auto-device-flap', 'geraet', 'flap', true)]);
+  assert.equal(app.messages.length, 3);
+  assert.equal(app.messages[2].patch.u.page.cells.i.length, 1);
+  assert.equal(app.messages[2].patch.u.page.cells.i[0].target, 'rotating');
+});
+
+test('Eine vollständige XML-Bestätigung beendet die Reparatur ohne Endlosschleife', async () => {
+  const app = prepareSyncApp();
+  const connected = [device, flap, edge('auto-device-flap', 'geraet', 'flap', true)];
+  await app.update([device, flap]);
+  await app.export(connected);
+  await app.update(connected);
+  assert.equal(app.messages.length, 1);
+  assert.equal(vm.runInContext('latestXml', app.context), JSON.stringify(connected));
+});
+
+test('Die initiale XML-Abfrage hebt keine laufende Reparatursperre auf', async () => {
+  const app = prepareSyncApp();
+  await app.update([device, flap]);
+  await app.export([device, flap], 'initial-connections');
+  assert.equal(app.messages.length, 1);
+});
+
+test('Nach Reparaturfehler wird ein späterer Stand erneut geprüft', async () => {
+  const app = prepareSyncApp();
+  await app.update([device, flap]);
+  app.receive({ event: 'patch', error: 'Fehler beim Einfügen', message: { requestId: 'device-connections' } });
   await app.flush();
+  await app.update([device, flap]);
   assert.equal(app.messages.length, 2);
-  assert.equal(vm.runInContext('latestXml', app.context), connected);
+});
+
+test('Prüft vorhandene unverbundene Komponenten erst nach dem Laden des Editors', async () => {
+  const app = prepareSyncApp();
+  vm.runInContext(`latestXml = ${JSON.stringify(JSON.stringify([device, flap]))}`, app.context);
+  app.receive({ event: 'init' });
+  await app.flush();
+  assert.equal(app.messages.length, 1);
+  assert.equal(app.messages[0].action, 'load');
+  app.receive({ event: 'load' });
+  await app.flush();
+  assert.deepEqual(app.messages[1], { action: 'export', format: 'xml', requestId: 'initial-connections' });
+  await app.export([device, flap], 'initial-connections');
+  assert.equal(app.messages[2].action, 'patch');
+  assert.equal(app.messages[2].patch.u.page.cells.i[0].target, 'flap');
 });

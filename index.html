@@ -130,6 +130,7 @@
     let latestXml = INITIAL_XML;
     let totalChanges = 0;
     let messageQueue = Promise.resolve();
+    let connectionUpdatePending = false;
 
     function setStatus(message, state) {
       status.textContent = message;
@@ -244,10 +245,9 @@
     const DEVICE_ID = "geraet";
     const DEVICE_CONNECTION_STYLE = "edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;startArrow=none;endArrow=none;dashed=0;strokeColor=#000000;strokeWidth=1;";
 
-    // Nur neue fachliche Bausteine verbinden; vorhandene Verbindungen nicht verdoppeln.
-    // Ein gezielter Patch ergänzt Kanten, ohne neuere Editoränderungen zu überschreiben.
-    function buildConnectionPatch(before, after) {
-      if (!before) return null;
+    // Für jede vorhandene Komponente eine vollständig angedockte Geräteverbindung sicherstellen.
+    // Geometriepunkte allein gelten nicht als Verbindung; beide Terminal-IDs müssen passen.
+    function buildConnectionPatch(after) {
       const keyFor = (pageId, id) => JSON.stringify([pageId, id]);
       const edges = [...after.values()].filter(element => element.type === "edge");
       const pages = new Map();
@@ -264,9 +264,12 @@
         }
       }
 
-      for (const [key, element] of after) {
-        if (before.has(key) || element.type !== "vertex" ||
-            !["klappe", "drehbares-teil"].includes(element.attributes.data.componentType)) continue;
+      for (const element of after.values()) {
+        const data = element.attributes.data;
+        // Auch Bausteine aus den älteren Vorlagen ohne componentType erkennen.
+        const isComponent = ["klappe", "drehbares-teil"].includes(data.componentType) ||
+          (!data.componentType && ["Klappe", "Drehbares Teil"].includes(data.DisplayText));
+        if (element.type !== "vertex" || !isComponent) continue;
         const device = after.get(keyFor(element.pageId, DEVICE_ID));
         if (!device || device.type !== "vertex" || element.id === DEVICE_ID) continue;
         const connected = edges.some(edge => {
@@ -352,9 +355,9 @@
       onDiagramChange(event);
     }
 
-    async function receiveXml(xml) {
+    async function receiveXml(xml, repairConnections = true) {
       const next = await createSnapshot(xml);
-      const connectionPatch = buildConnectionPatch(previousSnapshot, next);
+      const connectionPatch = repairConnections && !connectionUpdatePending ? buildConnectionPatch(next) : null;
       if (previousSnapshot) {
         const changes = compareSnapshots(previousSnapshot, next);
         changes.forEach(reportChange);
@@ -368,7 +371,12 @@
       latestXml = xml;
       download.disabled = false;
       setStatus("Verbunden · Änderungserkennung aktiv", "ready");
-      if (connectionPatch) send({ action: "patch", patch: connectionPatch, requestId: "device-connections" });
+      if (connectionPatch) {
+        // Weitere Autosaves verarbeiten, aber bis zur bestätigten XML-Rückmeldung
+        // keine zweite Reparatur auf Basis eines älteren Stands starten.
+        connectionUpdatePending = true;
+        send({ action: "patch", patch: connectionPatch, requestId: "device-connections" });
+      }
     }
 
     async function diagramContent(xml) {
@@ -389,26 +397,34 @@
 
       // Dekomprimierung ist asynchron: Nachrichten streng in Empfangsreihenfolge verarbeiten.
       messageQueue = messageQueue.then(async () => {
-        if (message.error) throw new Error(String(message.error));
+        if (message.error) {
+          if (message.message?.requestId === "device-connections") connectionUpdatePending = false;
+          throw new Error(String(message.error));
+        }
         if (message.event === "configure") {
           send({ action: "configure", config: EDITOR_CONFIG });
         } else if (message.event === "init") {
           clearTimeout(loadTimeout);
           previousSnapshot = null;
-          await receiveXml(latestXml);
+          connectionUpdatePending = false;
+          // Erst nach dem Laden des Diagramms Änderungen an den Editor senden.
+          await receiveXml(latestXml, false);
           setStatus("Diagramm wird geladen …", "loading");
           send({ action: "load", xml: latestXml, autosave: 1, diffSync: true, title: "Beispieldiagramm", viewbox: INITIAL_VIEWBOX });
         } else if (message.event === "patch" && message.message?.requestId === "device-connections") {
           // Patch-Antworten enthalten kein XML und lösen keinen Autosave aus.
           send({ action: "export", format: "xml", requestId: "device-connections" });
-        } else if (message.event === "export" && message.message?.requestId === "device-connections" &&
+        } else if (message.event === "export" &&
+                   ["device-connections", "initial-connections"].includes(message.message?.requestId) &&
                    typeof message.xml === "string") {
+          if (message.message.requestId === "device-connections") connectionUpdatePending = false;
           await receiveXml(message.xml);
         } else if (["autosave", "save", "load"].includes(message.event) && typeof message.xml === "string") {
           await receiveXml(message.xml);
           if (message.event === "save") send({ action: "status", message: "Im Beispiel übernommen (nur Arbeitsspeicher)", modified: false });
         } else if (message.event === "load") {
-          setStatus("Verbunden · Änderungserkennung aktiv", "ready");
+          // Auch bereits vorhandene, unverbundene Komponenten beim Laden prüfen.
+          send({ action: "export", format: "xml", requestId: "initial-connections" });
         }
       }).catch(error => {
         console.error("draw.io:", error);

@@ -36,14 +36,21 @@ Die Bausteine können weiterhin verschoben, skaliert, gedreht, verbunden, kopier
 Wie andere draw.io-Stile lässt sich dieser Schutz über die Stil- oder XML-Bearbeitung
 bewusst ändern.
 
-Beim Einfügen einer **Klappe** oder eines **Drehbaren Teils** entsteht automatisch
-auf derselben Seite eine Verbindung vom **Gerät** zum neuen Baustein.
-Sie ist an beiden Elementen angedockt, folgt beim Verschieben und verwendet einen
-rechtwinkligen Verlauf mit durchgezogener schwarzer Linie ohne Pfeilspitzen.
+Für jede vorhandene **Klappe** und jedes **Drehbare Teil** wird nach jedem empfangenen
+Diagrammstand geprüft, ob auf derselben Seite eine vollständig angedockte Verbindung
+zum **Gerät** besteht. Fehlt sie – nach Einfügen, Löschen einer Kante oder Lösen eines
+oder beider Enden – entsteht automatisch eine neue Verbindung. Die Prüfung gilt
+auch nach Verschieben und beim Laden vorhandener Komponenten. Dabei zählen die
+Referenzen beider Enden auf die Elemente; eine nur optisch anliegende Linie genügt nicht.
+Eine intakte Verbindung wird beibehalten, auch wenn ihre Richtung umgekehrt ist.
+Sie folgt beim Verschieben und wird mit rechtwinkligem Verlauf, durchgezogener
+schwarzer Linie und ohne Pfeilspitzen neu angelegt.
 Der gesperrte Geräteblock bleibt dabei gegen manuelles Bearbeiten geschützt.
-Die Vorlagen tragen dafür das Datenfeld `componentType`. Bereits mit dem Gerät
-verbundene Kopien erhalten keine zweite Verbindung. Auf Seiten ohne Geräteblock
-wird keine Verbindung erzeugt. Verwaiste automatisch erzeugte Kanten werden entfernt.
+Die Vorlagen tragen dafür das Datenfeld `componentType`; ältere Bausteine werden
+zusätzlich über `DisplayText` erkannt. Auf Seiten ohne Geräteblock wird keine
+Verbindung erzeugt. Verwaiste automatisch erzeugte Kanten werden entfernt; manuell
+angelegte Linien bleiben erhalten. Nur eine Reparatur wird gleichzeitig gesendet,
+damit aufeinanderfolgende Editor-Nachrichten keine doppelten Verbindungen erzeugen.
 
 - **Klappe** oder **Drehbares Teil** aus **Bausteine** auf die Zeichenfläche ziehen → `element-added` für den Baustein und anschließend für die Verbindung.
 - Eine selbst hinzugefügte Form verschieben → `element-moved`.
@@ -78,7 +85,7 @@ Bei Änderungen liefert er `{ event: "autosave", xml: "…" }` über `postMessag
 Die Seite prüft `origin` und `source`, liest alle Diagrammseiten und vergleicht Formen und Kanten anhand von Seiten-ID und Element-ID.
 Eigene Attribute an `object`-/`UserObject`-Wrappern werden ebenfalls erfasst.
 Komprimierte Diagrammseiten werden mit der nativen `DecompressionStream`-API entpackt.
-`buildConnectionPatch()` ergänzt Verbindungen über den Embed-Befehl `patch`, ohne
+`buildConnectionPatch()` stellt fehlende Verbindungen über den Embed-Befehl `patch` wieder her, ohne
 das Diagramm neu zu laden. Nach der Bestätigung wird der aktuelle XML-Stand per
 `export` übernommen, damit Protokoll und Download auch die neuen Kanten enthalten.
 
