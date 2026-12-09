@@ -24,8 +24,11 @@ Die Sperre schützt vor versehentlichen Änderungen; über **Bearbeiten → Sper
 kann sie im Editor wieder aufgehoben werden. Sie ist keine Zugriffskontrolle.
 Siehe [draw.io-Elementsperre](https://www.drawio.com/docs/manual/editor/lock-elements/).
 
-In der zusätzlichen Bibliothek **Bausteine** steht **Klappe** bereit: ein Rounded Rectangle
+In der Bibliothek **Bausteine** steht **Klappe** bereit: ein Rounded Rectangle
 mit der Beschriftung „Klappe“ und der vorbelegten Dateneigenschaft `DisplayText="Klappe"`.
+Es wird nur diese Bibliothek angeboten; Standardbibliotheken und das Öffnen
+weiterer eigener Bibliotheken sind deaktiviert. Der automatisch von draw.io
+geladene Notizblock ist ausgeblendet; seine Menüeinträge sind entfernt.
 Die Beschriftung ist durch `editable=0` gegen direktes Bearbeiten gesperrt.
 Der Baustein kann weiterhin verschoben, skaliert, verbunden, kopiert und gelöscht werden.
 `DisplayText` ist ein separates Datenfeld; die sichtbare Beschriftung bleibt „Klappe“.
@@ -56,7 +59,7 @@ document.addEventListener("diagram-change", ({ detail }) => {
 });
 ```
 
-Vor `init` wird über `configure=1` und eine `configure`-Nachricht die zusätzliche
+Vor `init` wird über `configure=1` und eine `configure`-Nachricht die eigene
 Bibliothek aus `EDITOR_CONFIG` geladen. Ihre Vorlagen sind direkt in der HTML-Datei
 definiert (`KLAPPE_XML`); es wird keine weitere Bibliotheksdatei benötigt.
 

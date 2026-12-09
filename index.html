@@ -88,7 +88,14 @@
     </root></mxGraphModel>`;
     const EDITOR_CONFIG = {
       override: true,
-      defaultLibraries: "bausteine;general;uml;er;bpmn;flowchart;basic;arrows2",
+      defaultLibraries: "bausteine",
+      enabledLibraries: [],
+      defaultCustomLibraries: [],
+      enableCustomLibraries: false,
+      hideMenuItems: ["scratchpad", "addToScratchpad"],
+      // draw.io öffnet den Notizblock bei frischen Einstellungen automatisch.
+      // Die Hilfe-URL identifiziert seine Palette unabhängig von der UI-Sprache.
+      css: '.geTitle:has(img[title*="/scratchpad"]), .geTitle:has(img[title*="/scratchpad"]) + div { display: none !important; }',
       libraries: [{
         title: { main: "Bausteine" },
         entries: [{
