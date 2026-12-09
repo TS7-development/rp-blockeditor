@@ -36,7 +36,16 @@ Die Bausteine können weiterhin verschoben, skaliert, gedreht, verbunden, kopier
 Wie andere draw.io-Stile lässt sich dieser Schutz über die Stil- oder XML-Bearbeitung
 bewusst ändern.
 
-- **Klappe** oder **Drehbares Teil** aus **Bausteine** auf die Zeichenfläche ziehen → `element-added`.
+Beim Einfügen einer **Klappe** oder eines **Drehbaren Teils** entsteht automatisch
+auf derselben Seite eine Verbindung vom **Gerät** zum neuen Baustein.
+Sie ist an beiden Elementen angedockt, folgt beim Verschieben und verwendet einen
+rechtwinkligen Verlauf mit durchgezogener schwarzer Linie ohne Pfeilspitzen.
+Der gesperrte Geräteblock bleibt dabei gegen manuelles Bearbeiten geschützt.
+Die Vorlagen tragen dafür das Datenfeld `componentType`. Bereits mit dem Gerät
+verbundene Kopien erhalten keine zweite Verbindung. Auf Seiten ohne Geräteblock
+wird keine Verbindung erzeugt. Verwaiste automatisch erzeugte Kanten werden entfernt.
+
+- **Klappe** oder **Drehbares Teil** aus **Bausteine** auf die Zeichenfläche ziehen → `element-added` für den Baustein und anschließend für die Verbindung.
 - Eine selbst hinzugefügte Form verschieben → `element-moved`.
 - Eine Form über ihre Anfasser vergrößern → `element-resized`.
 - Beschriftung einer normalen Form per Doppelklick ändern → `label-changed` (bei **Klappe** und **Drehbares Teil** gesperrt).
@@ -64,11 +73,14 @@ Vor `init` wird über `configure=1` und eine `configure`-Nachricht die eigene
 Bibliothek aus `EDITOR_CONFIG` geladen. Ihre Vorlagen sind direkt in der HTML-Datei
 definiert (`KLAPPE_XML`, `DREHBARES_TEIL_XML`); es wird keine weitere Bibliotheksdatei benötigt.
 
-Der Editor erhält nach `init` eine `load`-Nachricht mit XML, `autosave: 1` und einer initialen `viewbox`, die den Geräteblock mittig in der Zeichenfläche zeigt.
+Der Editor erhält nach `init` eine `load`-Nachricht mit XML, `autosave: 1`, `diffSync: true` und einer initialen `viewbox`, die den Geräteblock mittig in der Zeichenfläche zeigt.
 Bei Änderungen liefert er `{ event: "autosave", xml: "…" }` über `postMessage`.
 Die Seite prüft `origin` und `source`, liest alle Diagrammseiten und vergleicht Formen und Kanten anhand von Seiten-ID und Element-ID.
 Eigene Attribute an `object`-/`UserObject`-Wrappern werden ebenfalls erfasst.
 Komprimierte Diagrammseiten werden mit der nativen `DecompressionStream`-API entpackt.
+`buildConnectionPatch()` ergänzt Verbindungen über den Embed-Befehl `patch`, ohne
+das Diagramm neu zu laden. Nach der Bestätigung wird der aktuelle XML-Stand per
+`export` übernommen, damit Protokoll und Download auch die neuen Kanten enthalten.
 
 Die Erkennung liefert **Unterschiede zwischen empfangenen Ständen**, keine direkten internen mxGraph-Ereignisse oder Mausbewegungen.
 Mehrere Bearbeitungen können in einer Nachricht zusammengefasst werden. Beim Verschieben einer Gruppe wird die geänderte Gruppenposition erfasst; unveränderte relative Kindkoordinaten erzeugen keinen zusätzlichen Eintrag.
@@ -79,3 +91,11 @@ Die Seite speichert nur im Arbeitsspeicher. **XML herunterladen** exportiert den
 Das Protokoll zeigt maximal 200 Einträge; der Zähler zählt alle Änderungen seit dem letzten Leeren.
 
 Protokolldokumentation: https://www.drawio.com/docs/reference/embed-mode/
+
+## Prüfen
+
+Die Verbindungslogik lässt sich ohne zusätzliche Pakete prüfen:
+
+```sh
+node --test tests/auto-connections.test.cjs
+```

@@ -80,7 +80,7 @@
     // Eigene Vorlagen werden beim Einfügen einschließlich ihrer Daten und Stile kopiert.
     const KLAPPE_XML = `<mxGraphModel><root>
       <mxCell id="0"/><mxCell id="1" parent="0"/>
-      <object id="klappe" label="Klappe" DisplayText="Klappe">
+      <object id="klappe" label="Klappe" DisplayText="Klappe" componentType="klappe">
         <mxCell vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;editable=0;">
           <mxGeometry width="120" height="60" as="geometry"/>
         </mxCell>
@@ -88,7 +88,7 @@
     </root></mxGraphModel>`;
     const DREHBARES_TEIL_XML = `<mxGraphModel><root>
       <mxCell id="0"/><mxCell id="1" parent="0"/>
-      <object id="drehbares-teil" label="Drehbares Teil" DisplayText="Drehbares Teil">
+      <object id="drehbares-teil" label="Drehbares Teil" DisplayText="Drehbares Teil" componentType="drehbares-teil">
         <mxCell vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;editable=0;">
           <mxGeometry width="120" height="60" as="geometry"/>
         </mxCell>
@@ -241,6 +241,55 @@
       return snapshot;
     }
 
+    const DEVICE_ID = "geraet";
+    const DEVICE_CONNECTION_STYLE = "edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;startArrow=none;endArrow=none;dashed=0;strokeColor=#000000;strokeWidth=1;";
+
+    // Nur neue fachliche Bausteine verbinden; vorhandene Verbindungen nicht verdoppeln.
+    // Ein gezielter Patch ergänzt Kanten, ohne neuere Editoränderungen zu überschreiben.
+    function buildConnectionPatch(before, after) {
+      if (!before) return null;
+      const keyFor = (pageId, id) => JSON.stringify([pageId, id]);
+      const edges = [...after.values()].filter(element => element.type === "edge");
+      const pages = new Map();
+      const pageChanges = pageId => {
+        if (!pages.has(pageId)) pages.set(pageId, { cells: { i: [], r: [] } });
+        return pages.get(pageId).cells;
+      };
+
+      for (const edge of edges) {
+        const { source, target } = edge.attributes.cell;
+        if (edge.attributes.data.autoDeviceConnection === "1" &&
+            (!after.has(keyFor(edge.pageId, source)) || !after.has(keyFor(edge.pageId, target)))) {
+          pageChanges(edge.pageId).r.push(edge.id);
+        }
+      }
+
+      for (const [key, element] of after) {
+        if (before.has(key) || element.type !== "vertex" ||
+            !["klappe", "drehbares-teil"].includes(element.attributes.data.componentType)) continue;
+        const device = after.get(keyFor(element.pageId, DEVICE_ID));
+        if (!device || device.type !== "vertex" || element.id === DEVICE_ID) continue;
+        const connected = edges.some(edge => {
+          const { source, target } = edge.attributes.cell;
+          return edge.pageId === element.pageId &&
+            ((source === DEVICE_ID && target === element.id) ||
+             (target === DEVICE_ID && source === element.id));
+        });
+        if (connected) continue;
+
+        let id = `auto-device-${element.id}`;
+        while (after.has(keyFor(element.pageId, id))) id += "-auto";
+        pageChanges(element.pageId).i.push({
+          id, edge: 1, parent: device.attributes.cell.parent,
+          source: DEVICE_ID, target: element.id,
+          style: DEVICE_CONNECTION_STYLE,
+          geometry: '<mxGeometry relative="1" as="geometry"/>',
+          xmlValue: '<object label="" autoDeviceConnection="1"/>'
+        });
+      }
+      return pages.size ? { u: Object.fromEntries(pages) } : null;
+    }
+
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
     function compareSnapshots(before, after) {
@@ -305,6 +354,7 @@
 
     async function receiveXml(xml) {
       const next = await createSnapshot(xml);
+      const connectionPatch = buildConnectionPatch(previousSnapshot, next);
       if (previousSnapshot) {
         const changes = compareSnapshots(previousSnapshot, next);
         changes.forEach(reportChange);
@@ -318,6 +368,7 @@
       latestXml = xml;
       download.disabled = false;
       setStatus("Verbunden · Änderungserkennung aktiv", "ready");
+      if (connectionPatch) send({ action: "patch", patch: connectionPatch, requestId: "device-connections" });
     }
 
     async function diagramContent(xml) {
@@ -346,7 +397,13 @@
           previousSnapshot = null;
           await receiveXml(latestXml);
           setStatus("Diagramm wird geladen …", "loading");
-          send({ action: "load", xml: latestXml, autosave: 1, title: "Beispieldiagramm", viewbox: INITIAL_VIEWBOX });
+          send({ action: "load", xml: latestXml, autosave: 1, diffSync: true, title: "Beispieldiagramm", viewbox: INITIAL_VIEWBOX });
+        } else if (message.event === "patch" && message.message?.requestId === "device-connections") {
+          // Patch-Antworten enthalten kein XML und lösen keinen Autosave aus.
+          send({ action: "export", format: "xml", requestId: "device-connections" });
+        } else if (message.event === "export" && message.message?.requestId === "device-connections" &&
+                   typeof message.xml === "string") {
+          await receiveXml(message.xml);
         } else if (["autosave", "save", "load"].includes(message.event) && typeof message.xml === "string") {
           await receiveXml(message.xml);
           if (message.event === "save") send({ action: "status", message: "Im Beispiel übernommen (nur Arbeitsspeicher)", modified: false });
