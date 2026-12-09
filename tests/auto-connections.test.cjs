@@ -54,7 +54,7 @@ for (const component of [flap, rotating]) {
       assert.equal(patch.u.page.cells.i.length, 1);
       assert.equal(patch.u.page.cells.i[0].source, 'geraet');
       assert.equal(patch.u.page.cells.i[0].target, component.id);
-      if (!source || !target) assert.deepEqual(patch.u.page.cells.r, ['broken']);
+      assert.deepEqual(patch.u.page.cells.r, ['broken']);
     });
   }
   test(`${component.attributes.data.componentType}: Gelöschte oder bisher fehlende Kante wird neu angelegt`, () => {
@@ -83,7 +83,7 @@ test('Prüft alle bestehenden Komponenten gleichzeitig und behält den gewünsch
 
 test('Behält intakte Verbindungen, auch nach Verschieben und bei umgekehrter Richtung', () => {
   const { build } = loadApp();
-  for (const existing of [edge('e', 'geraet', 'flap', true), edge('e', 'flap', 'geraet')]) {
+  for (const existing of [edge('e', 'geraet', 'flap', true), edge('e', 'flap', 'geraet', true), edge('e', 'flap', 'geraet')]) {
     assert.equal(build(snapshot(device, flap, existing)), null);
     const moved = { ...flap, position: { x: 700, y: 200 } };
     assert.equal(build(snapshot(device, moved, existing)), null);
@@ -103,6 +103,7 @@ test('Erkennt auch ältere Komponenten ohne componentType und ignoriert fremde F
   const legacy = vertex('legacy');
   legacy.attributes.data.DisplayText = 'Drehbares Teil';
   assert.equal(build(snapshot(device, legacy)).u.page.cells.i[0].target, 'legacy');
+  assert.equal(build(snapshot(device, legacy, edge('legacy-link', 'legacy', 'geraet', true))), null);
   assert.equal(build(snapshot(device, vertex('other'))), null);
 });
 
@@ -202,4 +203,42 @@ test('Prüft vorhandene unverbundene Komponenten erst nach dem Laden des Editors
   await app.export([device, flap], 'initial-connections');
   assert.equal(app.messages[2].action, 'patch');
   assert.equal(app.messages[2].patch.u.page.cells.i[0].target, 'flap');
+});
+
+for (const component of [flap, rotating]) {
+  const other = component === flap ? rotating : flap;
+  for (const [source, target] of [[other.id, component.id], [component.id, other.id]]) {
+    test(`Entfernt umgesteckte automatische Kante ${source} -> ${target} und stellt nur die fehlende Geräteverbindung her`, () => {
+      const app = loadApp();
+      const invalid = edge('rerouted', source, target, true);
+      const valid = edge('valid', 'geraet', other.id, true);
+      const patch = app.build(snapshot(device, component, other, invalid, valid));
+      assert.deepEqual(patch.u.page.cells.r, ['rerouted']);
+      assert.equal(patch.u.page.cells.i.length, 1);
+      const replacement = patch.u.page.cells.i[0];
+      assert.equal(replacement.source, 'geraet');
+      assert.equal(replacement.target, component.id);
+      const repaired = snapshot(device, component, other, valid,
+        edge(replacement.id, replacement.source, replacement.target, true));
+      assert.equal(app.build(repaired), null);
+    });
+  }
+}
+
+test('Bewahrt manuelle Komponentenverbindungen bei der Bereinigung automatischer Kanten', () => {
+  const manual = edge('manual', 'flap', 'rotating');
+  const invalid = edge('rerouted', 'flap', 'rotating', true);
+  const patch = loadApp().build(snapshot(device, flap, rotating, manual, invalid));
+  assert.deepEqual(patch.u.page.cells.r, ['rerouted']);
+  assert.equal(patch.u.page.cells.i.length, 2);
+});
+
+test('Automatische Kanten müssen Gerät und unterstützte Komponente verbinden', () => {
+  const invalidEdges = [
+    edge('device-loop', 'geraet', 'geraet', true),
+    edge('unknown-component', 'geraet', 'other', true)
+  ];
+  const patch = loadApp().build(snapshot(device, vertex('other'), ...invalidEdges));
+  assert.deepEqual(patch.u.page.cells.r, ['device-loop', 'unknown-component']);
+  assert.equal(patch.u.page.cells.i.length, 0);
 });

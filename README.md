@@ -48,8 +48,10 @@ schwarzer Linie und ohne Pfeilspitzen neu angelegt.
 Der gesperrte Geräteblock bleibt dabei gegen manuelles Bearbeiten geschützt.
 Die Vorlagen tragen dafür das Datenfeld `componentType`; ältere Bausteine werden
 zusätzlich über `DisplayText` erkannt. Auf Seiten ohne Geräteblock wird keine
-Verbindung erzeugt. Verwaiste automatisch erzeugte Kanten werden entfernt; manuell
-angelegte Linien bleiben erhalten. Nur eine Reparatur wird gleichzeitig gesendet,
+Verbindung erzeugt. Automatisch erzeugte Kanten werden entfernt, sobald sie nicht
+mehr Gerät und eine unterstützte Komponente verbinden – auch wenn beide Enden an
+existierende Elemente angedockt sind, etwa nach Umstecken auf eine andere Komponente.
+Manuell angelegte Linien bleiben erhalten. Nur eine Reparatur wird gleichzeitig gesendet,
 damit aufeinanderfolgende Editor-Nachrichten keine doppelten Verbindungen erzeugen.
 
 - **Klappe** oder **Drehbares Teil** aus **Bausteine** auf die Zeichenfläche ziehen → `element-added` für den Baustein und anschließend für die Verbindung.

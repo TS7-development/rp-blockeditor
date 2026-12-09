@@ -250,6 +250,13 @@
     function buildConnectionPatch(after) {
       const keyFor = (pageId, id) => JSON.stringify([pageId, id]);
       const edges = [...after.values()].filter(element => element.type === "edge");
+      const isComponent = element => {
+        if (element?.type !== "vertex" || element.id === DEVICE_ID) return false;
+        const data = element.attributes.data;
+        // Auch Bausteine aus den älteren Vorlagen ohne componentType erkennen.
+        return ["klappe", "drehbares-teil"].includes(data.componentType) ||
+          (!data.componentType && ["Klappe", "Drehbares Teil"].includes(data.DisplayText));
+      };
       const pages = new Map();
       const pageChanges = pageId => {
         if (!pages.has(pageId)) pages.set(pageId, { cells: { i: [], r: [] } });
@@ -257,19 +264,19 @@
       };
 
       for (const edge of edges) {
+        if (edge.attributes.data.autoDeviceConnection !== "1") continue;
         const { source, target } = edge.attributes.cell;
-        if (edge.attributes.data.autoDeviceConnection === "1" &&
-            (!after.has(keyFor(edge.pageId, source)) || !after.has(keyFor(edge.pageId, target)))) {
-          pageChanges(edge.pageId).r.push(edge.id);
-        }
+        const sourceElement = after.get(keyFor(edge.pageId, source));
+        const targetElement = after.get(keyFor(edge.pageId, target));
+        // Automatische Kanten dürfen ausschließlich Gerät und Komponente verbinden.
+        // Zwei gültige Endpunkt-IDs reichen nach dem Umstecken nicht aus.
+        const valid = (source === DEVICE_ID && sourceElement?.type === "vertex" && isComponent(targetElement)) ||
+          (target === DEVICE_ID && targetElement?.type === "vertex" && isComponent(sourceElement));
+        if (!valid) pageChanges(edge.pageId).r.push(edge.id);
       }
 
       for (const element of after.values()) {
-        const data = element.attributes.data;
-        // Auch Bausteine aus den älteren Vorlagen ohne componentType erkennen.
-        const isComponent = ["klappe", "drehbares-teil"].includes(data.componentType) ||
-          (!data.componentType && ["Klappe", "Drehbares Teil"].includes(data.DisplayText));
-        if (element.type !== "vertex" || !isComponent) continue;
+        if (!isComponent(element)) continue;
         const device = after.get(keyFor(element.pageId, DEVICE_ID));
         if (!device || device.type !== "vertex" || element.id === DEVICE_ID) continue;
         const connected = edges.some(edge => {
