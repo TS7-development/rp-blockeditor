@@ -66,19 +66,15 @@
     "use strict";
 
     const EDITOR_ORIGIN = "https://embed.diagrams.net";
+    // Der Geräteblock liegt in der Mitte des initial sichtbaren Diagrammausschnitts.
+    const INITIAL_VIEWBOX = { x: 0, y: 0, width: 480, height: 400, border: 16 };
     const INITIAL_XML = `<mxfile><diagram id="demo-page" name="Beispiel"><mxGraphModel grid="0" page="0"><root>
       <mxCell id="0"/><mxCell id="1" parent="0"/>
-      <object id="start" label="Start" fachId="A-100" status="offen">
-        <mxCell vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;">
-          <mxGeometry x="80" y="100" width="120" height="60" as="geometry"/>
+      <object id="geraet" label="Gerät" fachId="G-100" status="offen">
+        <mxCell vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;align=center;verticalAlign=middle;locked=1;movable=0;resizable=0;rotatable=0;deletable=0;editable=0;cloneable=0;connectable=0;">
+          <mxGeometry x="160" y="160" width="160" height="80" as="geometry"/>
         </mxCell>
       </object>
-      <mxCell id="ziel" value="Ziel" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
-        <mxGeometry x="300" y="100" width="120" height="60" as="geometry"/>
-      </mxCell>
-      <mxCell id="verbindung" edge="1" parent="1" source="start" target="ziel" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;">
-        <mxGeometry relative="1" as="geometry"/>
-      </mxCell>
     </root></mxGraphModel></diagram></mxfile>`;
 
     const editor = document.getElementById("editor");
@@ -303,7 +299,7 @@
           previousSnapshot = null;
           await receiveXml(latestXml);
           setStatus("Diagramm wird geladen …", "loading");
-          send({ action: "load", xml: latestXml, autosave: 1, title: "Beispieldiagramm", fit: 1 });
+          send({ action: "load", xml: latestXml, autosave: 1, title: "Beispieldiagramm", viewbox: INITIAL_VIEWBOX });
         } else if (["autosave", "save", "load"].includes(message.event) && typeof message.xml === "string") {
           await receiveXml(message.xml);
           if (message.event === "save") send({ action: "status", message: "Im Beispiel übernommen (nur Arbeitsspeicher)", modified: false });

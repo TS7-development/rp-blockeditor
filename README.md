@@ -16,12 +16,20 @@ Anschließend lokal `http://localhost:3000` öffnen. Bei Ausführung auf einem e
 
 ## Ausprobieren
 
+Das Diagramm startet ohne Gitternetz mit einem zentrierten gelben Block **Gerät**.
+Dieser Block ist über draw.io-Stile gesperrt: Verschieben, Größenänderung, Drehen,
+Bearbeiten, Löschen, Duplizieren und Verbinden sind deaktiviert. Weitere Formen
+können wie gewohnt hinzugefügt und bearbeitet werden.
+Die Sperre schützt vor versehentlichen Änderungen; über **Bearbeiten → Sperren/Entsperren**
+kann sie im Editor wieder aufgehoben werden. Sie ist keine Zugriffskontrolle.
+Siehe [draw.io-Elementsperre](https://www.drawio.com/docs/manual/editor/lock-elements/).
+
 - Form aus der linken Bibliothek auf die Zeichenfläche ziehen → `element-added`.
-- „Start“ verschieben → `element-moved`.
+- Eine selbst hinzugefügte Form verschieben → `element-moved`.
 - Eine Form über ihre Anfasser vergrößern → `element-resized`.
 - Beschriftung per Doppelklick ändern → `label-changed`.
 - Füllfarbe oder andere Formatierungen ändern → `style-changed`.
-- Im Kontextmenü von „Start“ **Daten bearbeiten** wählen; `fachId` oder `status` ändern → `attributes-changed`.
+- Im Kontextmenü einer selbst hinzugefügten Form **Daten bearbeiten** wählen; eigene Attribute wie `fachId` oder `status` anlegen bzw. ändern → `attributes-changed`.
 - Eine Form oder Verbindung löschen → `element-deleted`.
 - Kantenverlauf bzw. Geometrie ändern → `geometry-changed` (ggf. zusätzlich Position / Größe).
 
@@ -40,7 +48,7 @@ document.addEventListener("diagram-change", ({ detail }) => {
 });
 ```
 
-Der Editor erhält nach `init` die Nachricht `{ action: "load", xml, autosave: 1 }`.
+Der Editor erhält nach `init` eine `load`-Nachricht mit XML, `autosave: 1` und einer initialen `viewbox`, die den Geräteblock mittig in der Zeichenfläche zeigt.
 Bei Änderungen liefert er `{ event: "autosave", xml: "…" }` über `postMessage`.
 Die Seite prüft `origin` und `source`, liest alle Diagrammseiten und vergleicht Formen und Kanten anhand von Seiten-ID und Element-ID.
 Eigene Attribute an `object`-/`UserObject`-Wrappern werden ebenfalls erfasst.
