@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>draw.io · Änderungen erkennen</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f6f8; color: #202b3c; font: 14px/1.5 system-ui, sans-serif; }
+    main { width: min(800px, calc(100% - 32px)); margin: 24px auto 48px; }
+    header, .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    h1 { font-size: 21px; margin: 0; letter-spacing: -.5px; }
+    h2 { font-size: 17px; margin: 0; }
+    p { margin: 6px 0 16px; color: #536176; }
+    #status { font-size: 12px; border-radius: 20px; background: #e6ebf2; padding: 5px 10px; }
+    #status[data-state="ready"] { background: #def4e7; color: #17613c; }
+    #status[data-state="error"] { background: #ffe4e4; color: #9c2525; }
+    /* Der Editor ist 800 × 600 px groß; auf schmalen Bildschirmen passt sich die Breite an. */
+    iframe { display: block; width: 100%; height: 600px; border: 0; background: white; border-radius: 8px; outline: 1px solid #d6dce5; }
+    .toolbar { margin: 24px 0 10px; }
+    .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+    button { font: inherit; background: white; border: 1px solid #ccd4df; color: #27374d; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+    button:hover { background: #eaf0f8; }
+    button:disabled { opacity: .5; cursor: default; }
+    #log { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    #log li { background: white; border: 1px solid #dce2eb; border-left: 3px solid #5378ba; border-radius: 6px; padding: 12px 14px; }
+    #log li[data-type="element-added"] { border-left-color: #319465; }
+    #log li[data-type="element-deleted"] { border-left-color: #cd5a5a; }
+    time { color: #66748a; font-size: 12px; float: right; margin-left: 10px; }
+    summary { cursor: pointer; overflow-wrap: anywhere; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; margin-bottom: 0; }
+    code { font-size: 12px; }
+    .hint { font-size: 12px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>draw.io · Änderungen erkennen</h1>
+      <span id="status" role="status">Editor wird geladen …</span>
+    </header>
+    <p>Formen hinzufügen, verschieben oder bearbeiten. Änderungen erscheinen direkt im Protokoll.</p>
+    <!-- src wird erst gesetzt, nachdem der Nachrichtenempfänger registriert ist. -->
+    <iframe id="editor" title="draw.io Diagrammeditor" width="800" height="600"></iframe>
+
+    <section aria-labelledby="log-title">
+      <div class="toolbar">
+        <h2 id="log-title">Änderungsprotokoll <span id="count">(0)</span></h2>
+        <div class="buttons">
+          <button id="download" type="button" disabled>XML herunterladen</button>
+          <button id="clear" type="button">Protokoll leeren</button>
+        </div>
+      </div>
+      <p id="empty">Noch keine Änderungen. Probiere es oben im Editor aus.</p>
+      <ol id="log" aria-label="Erkannte Diagrammänderungen"></ol>
+      <p class="hint">Eintrag aufklappen, um alte und neue Werte zu sehen. Eigene Attribute lassen sich im Editor über
+        „Daten bearbeiten“ im Kontextmenü einer Form ändern. Maximal 200 Einträge werden angezeigt.</p>
+      <p class="hint">Der Editor benötigt eine Internetverbindung zu embed.diagrams.net. Die Seite speichert das Diagramm
+        nur im Arbeitsspeicher; zum Behalten XML herunterladen. Die Erkennung vergleicht aufeinanderfolgende
+        Diagrammstände. Zusammengefasste Änderungen werden gemeinsam gemeldet.</p>
+    </section>
+    <noscript>Bitte JavaScript aktivieren, um den Editor und die Änderungserkennung zu verwenden.</noscript>
+  </main>
+
+  <script>
+    "use strict";
+
+    const EDITOR_ORIGIN = "https://embed.diagrams.net";
+    const INITIAL_XML = `<mxfile><diagram id="demo-page" name="Beispiel"><mxGraphModel grid="0" page="0"><root>
+      <mxCell id="0"/><mxCell id="1" parent="0"/>
+      <object id="start" label="Start" fachId="A-100" status="offen">
+        <mxCell vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;">
+          <mxGeometry x="80" y="100" width="120" height="60" as="geometry"/>
+        </mxCell>
+      </object>
+      <mxCell id="ziel" value="Ziel" vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;">
+        <mxGeometry x="300" y="100" width="120" height="60" as="geometry"/>
+      </mxCell>
+      <mxCell id="verbindung" edge="1" parent="1" source="start" target="ziel" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;">
+        <mxGeometry relative="1" as="geometry"/>
+      </mxCell>
+    </root></mxGraphModel></diagram></mxfile>`;
+
+    const editor = document.getElementById("editor");
+    const status = document.getElementById("status");
+    const log = document.getElementById("log");
+    const download = document.getElementById("download");
+    let previousSnapshot = null;
+    let latestXml = INITIAL_XML;
+    let totalChanges = 0;
+    let messageQueue = Promise.resolve();
+
+    function setStatus(message, state) {
+      status.textContent = message;
+      status.dataset.state = state;
+    }
+
+    function send(message) {
+      editor.contentWindow.postMessage(JSON.stringify(message), EDITOR_ORIGIN);
+    }
+
+    function parseXml(xml) {
+      const doc = new DOMParser().parseFromString(xml, "application/xml");
+      if (doc.querySelector("parsererror")) throw new Error("Ungültiges Diagramm-XML.");
+      return doc;
+    }
+
+    function attributes(node, excluded = []) {
+      return Object.fromEntries([...node.attributes]
+        .filter(attribute => !excluded.includes(attribute.name))
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(attribute => [attribute.name, attribute.value]));
+    }
+
+    // XML semantisch vergleichen: Attributreihenfolge und Einrückungen sind unwichtig.
+    function canonical(node) {
+      if (!node) return null;
+      return {
+        tag: node.tagName,
+        attributes: attributes(node),
+        children: [...node.childNodes].flatMap(child => {
+          if (child.nodeType === Node.ELEMENT_NODE) return [canonical(child)];
+          if ((child.nodeType === Node.TEXT_NODE || child.nodeType === Node.CDATA_SECTION_NODE) && child.textContent.trim()) {
+            return [child.textContent];
+          }
+          return [];
+        })
+      };
+    }
+
+    function styleProperties(style) {
+      return Object.fromEntries(style.split(";").filter(Boolean).map(part => {
+        const index = part.indexOf("=");
+        return index < 0 ? [part, true] : [part.slice(0, index), part.slice(index + 1)];
+      }).sort(([a], [b]) => a.localeCompare(b)));
+    }
+
+    // draw.io liefert je nach Format unkomprimierte oder Base64/DEFLATE-komprimierte Seiten.
+    async function readPage(diagram) {
+      const model = [...diagram.children].find(child => child.tagName === "mxGraphModel");
+      if (model) return model;
+      const content = diagram.textContent.trim();
+      if (content.startsWith("<")) return parseXml(content).documentElement;
+      if (!content) throw new Error("Leere Diagrammseite.");
+      if (typeof DecompressionStream === "undefined") {
+        throw new Error("Dieser Browser unterstützt keine DEFLATE-Dekomprimierung. Bitte einen aktuellen Browser verwenden.");
+      }
+      const bytes = Uint8Array.from(atob(content), character => character.charCodeAt(0));
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      const inflated = await new Response(stream).text();
+      return parseXml(decodeURIComponent(inflated)).documentElement;
+    }
+
+    async function createSnapshot(xml) {
+      const doc = parseXml(xml);
+      const root = doc.documentElement;
+      const pages = root.tagName === "mxGraphModel"
+        ? [{ id: "model", name: "Diagramm", model: root }]
+        : root.tagName === "mxfile"
+          ? await Promise.all([...root.children].filter(node => node.tagName === "diagram").map(async (diagram, index) => ({
+              id: diagram.getAttribute("id") || String(index),
+              name: diagram.getAttribute("name") || "Diagramm",
+              model: await readPage(diagram)
+            })))
+          : [];
+      if (!pages.length) throw new Error("Kein draw.io-Diagramm im XML gefunden.");
+
+      const snapshot = new Map();
+      for (const page of pages) {
+        if (page.model.tagName !== "mxGraphModel") throw new Error("Unbekanntes Diagrammformat.");
+        for (const cell of page.model.querySelectorAll("mxCell")) {
+          // Interne Wurzel- und Ebenenzellen auslassen; Formen, Gruppen und Kanten erfassen.
+          if (cell.getAttribute("vertex") !== "1" && cell.getAttribute("edge") !== "1") continue;
+          const wrapper = cell.parentElement.tagName !== "root" ? cell.parentElement : null;
+          const id = wrapper?.getAttribute("id") || cell.getAttribute("id");
+          if (!id) continue;
+          const geometryNode = [...cell.children].find(child => child.tagName === "mxGeometry");
+          const geometry = canonical(geometryNode);
+          const label = wrapper?.getAttribute("label") ?? cell.getAttribute("value") ?? "";
+          snapshot.set(JSON.stringify([page.id, id]), {
+            id, pageId: page.id, page: page.name, label,
+            type: cell.getAttribute("edge") === "1" ? "edge" : "vertex",
+            position: { x: Number(geometryNode?.getAttribute("x") || 0), y: Number(geometryNode?.getAttribute("y") || 0) },
+            size: { width: Number(geometryNode?.getAttribute("width") || 0), height: Number(geometryNode?.getAttribute("height") || 0) },
+            geometry: geometry ? {
+              ...geometry,
+              attributes: attributes(geometryNode, ["x", "y", "width", "height"])
+            } : null,
+            style: styleProperties(cell.getAttribute("style") || ""),
+            attributes: {
+              cell: attributes(cell, ["id", "value", "style"]),
+              data: wrapper ? attributes(wrapper, ["id", "label"]) : {},
+              dataTag: wrapper?.tagName ?? null,
+              dataChildren: wrapper ? [...wrapper.children].filter(child => child !== cell).map(canonical) : [],
+              cellChildren: [...cell.children].filter(child => child !== geometryNode).map(canonical)
+            }
+          });
+        }
+      }
+      return snapshot;
+    }
+
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+    function compareSnapshots(before, after) {
+      const changes = [];
+      for (const [key, element] of after) {
+        const old = before.get(key);
+        if (!old) {
+          changes.push({ type: "element-added", element, before: null, after: element });
+          continue;
+        }
+        for (const [property, type] of [
+          ["position", "element-moved"], ["size", "element-resized"],
+          ["label", "label-changed"], ["style", "style-changed"],
+          ["attributes", "attributes-changed"], ["geometry", "geometry-changed"]
+        ]) {
+          if (!same(old[property], element[property])) {
+            changes.push({ type, element, before: old[property], after: element[property] });
+          }
+        }
+      }
+      for (const [key, element] of before) {
+        if (!after.has(key)) changes.push({ type: "element-deleted", element, before: element, after: null });
+      }
+      return changes;
+    }
+
+    const eventNames = {
+      "element-added": "Element hinzugefügt", "element-deleted": "Element gelöscht",
+      "element-moved": "Element verschoben", "element-resized": "Größe geändert",
+      "label-changed": "Beschriftung geändert", "style-changed": "Stil geändert",
+      "attributes-changed": "Attribute geändert", "geometry-changed": "Geometrie / Kantenverlauf geändert",
+      "diagram-changed": "Diagrammeinstellungen, Seiten oder Ebenen geändert"
+    };
+
+    // Hier eigene Anwendungslogik ergänzen, z. B. einen Backend-Aufruf.
+    function onDiagramChange(change) {
+      document.dispatchEvent(new CustomEvent("diagram-change", { detail: change }));
+    }
+
+    function reportChange(change) {
+      const event = { ...change, timestamp: new Date().toISOString() };
+      const item = document.createElement("li");
+      item.dataset.type = change.type;
+      const time = document.createElement("time");
+      time.dateTime = event.timestamp;
+      time.textContent = new Date(event.timestamp).toLocaleTimeString("de-DE");
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      const name = change.element ? ` · ${change.element.label || "Ohne Beschriftung"} [${change.element.id}]` : "";
+      // Fremde Beschriftungen niemals mit innerHTML in die Host-Seite übernehmen.
+      summary.textContent = eventNames[change.type] + name;
+      const data = document.createElement("pre");
+      data.textContent = JSON.stringify(event, null, 2);
+      details.append(summary, data);
+      item.append(time, details);
+      log.prepend(item);
+      if (log.children.length > 200) log.lastElementChild.remove();
+      document.getElementById("empty").hidden = true;
+      document.getElementById("count").textContent = `(${++totalChanges})`;
+      onDiagramChange(event);
+    }
+
+    async function receiveXml(xml) {
+      const next = await createSnapshot(xml);
+      if (previousSnapshot) {
+        const changes = compareSnapshots(previousSnapshot, next);
+        changes.forEach(reportChange);
+        // Auch Änderungen außerhalb der Formen berücksichtigen (z. B. Hintergrund).
+        // Dafür vollständiges XML ohne flüchtige mxfile-Metadaten vergleichen.
+        if (!changes.length && !same(await diagramContent(latestXml), await diagramContent(xml))) {
+          reportChange({ type: "diagram-changed", element: null, before: null, after: null });
+        }
+      }
+      previousSnapshot = next;
+      latestXml = xml;
+      download.disabled = false;
+      setStatus("Verbunden · Änderungserkennung aktiv", "ready");
+    }
+
+    async function diagramContent(xml) {
+      const root = parseXml(xml).documentElement;
+      if (root.tagName === "mxGraphModel") return canonical(root);
+      return Promise.all([...root.children].filter(child => child.tagName === "diagram").map(async diagram => ({
+        attributes: attributes(diagram), model: canonical(await readPage(diagram))
+      })));
+    }
+
+    // Herkunft UND Absender prüfen. Andere iframes dürfen keine Änderungen einschleusen.
+    window.addEventListener("message", event => {
+      if (event.origin !== EDITOR_ORIGIN || event.source !== editor.contentWindow) return;
+      let message;
+      try { message = typeof event.data === "string" ? JSON.parse(event.data) : event.data; }
+      catch { return; }
+      if (!message || typeof message !== "object") return;
+
+      // Dekomprimierung ist asynchron: Nachrichten streng in Empfangsreihenfolge verarbeiten.
+      messageQueue = messageQueue.then(async () => {
+        if (message.error) throw new Error(String(message.error));
+        if (message.event === "init") {
+          clearTimeout(loadTimeout);
+          previousSnapshot = null;
+          await receiveXml(latestXml);
+          setStatus("Diagramm wird geladen …", "loading");
+          send({ action: "load", xml: latestXml, autosave: 1, title: "Beispieldiagramm", fit: 1 });
+        } else if (["autosave", "save", "load"].includes(message.event) && typeof message.xml === "string") {
+          await receiveXml(message.xml);
+          if (message.event === "save") send({ action: "status", message: "Im Beispiel übernommen (nur Arbeitsspeicher)", modified: false });
+        } else if (message.event === "load") {
+          setStatus("Verbunden · Änderungserkennung aktiv", "ready");
+        }
+      }).catch(error => {
+        console.error("draw.io:", error);
+        setStatus(`Fehler: ${error.message}`, "error");
+      });
+    });
+
+    document.getElementById("clear").addEventListener("click", () => {
+      log.replaceChildren();
+      totalChanges = 0;
+      document.getElementById("count").textContent = "(0)";
+      document.getElementById("empty").hidden = false;
+      // Vergleichsbasis behalten, damit bestehende Elemente nicht als neu erscheinen.
+    });
+
+    download.addEventListener("click", () => {
+      const url = URL.createObjectURL(new Blob([latestXml], { type: "application/xml;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "beispiel.drawio";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    const loadTimeout = setTimeout(() => {
+      setStatus("Editor lädt noch. Internetverbindung / Blocker prüfen oder Seite neu laden.", "error");
+    }, 30000);
+    editor.src = `${EDITOR_ORIGIN}/?embed=1&proto=json&spin=1&libraries=1&lang=de&ui=kennedy&noSaveBtn=1&saveAndExit=0&noExitBtn=1`;
+  </script>
+</body>
+</html>

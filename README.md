@@ -1,0 +1,57 @@
+# draw.io-Einbettung mit Änderungserkennung
+
+`index.html` ist eine eigenständige HTML-Datei ohne Build-Schritt und ohne zusätzliche JavaScript-Pakete.
+Der Editor wird von **https://embed.diagrams.net** geladen und benötigt Internetzugriff.
+
+## Starten
+
+Die Datei in einem aktuellen Browser öffnen. Für eine Einbettung unter einem regulären HTTP-Ursprung empfiehlt sich ein lokaler Webserver:
+
+```sh
+cd /workspace/drawio-beispiel
+python3 -m http.server 3000 --bind 0.0.0.0
+```
+
+Anschließend lokal `http://localhost:3000` öffnen. Bei Ausführung auf einem entfernten Rechner dessen Portweiterleitung bzw. Vorschau verwenden.
+
+## Ausprobieren
+
+- Form aus der linken Bibliothek auf die Zeichenfläche ziehen → `element-added`.
+- „Start“ verschieben → `element-moved`.
+- Eine Form über ihre Anfasser vergrößern → `element-resized`.
+- Beschriftung per Doppelklick ändern → `label-changed`.
+- Füllfarbe oder andere Formatierungen ändern → `style-changed`.
+- Im Kontextmenü von „Start“ **Daten bearbeiten** wählen; `fachId` oder `status` ändern → `attributes-changed`.
+- Eine Form oder Verbindung löschen → `element-deleted`.
+- Kantenverlauf bzw. Geometrie ändern → `geometry-changed` (ggf. zusätzlich Position / Größe).
+
+Einträge lassen sich aufklappen und enthalten Typ, Element-ID, Seite, Zeitpunkt sowie alte und neue Werte.
+Undo/Redo wird als entsprechende Änderung des Diagrammstands erkannt.
+
+## Eigene Reaktion auf Änderungen
+
+Die Funktion `onDiagramChange(change)` in der HTML-Datei ist der Einstiegspunkt für eigene Logik.
+Zusätzlich löst die Seite ein DOM-Ereignis aus:
+
+```js
+document.addEventListener("diagram-change", ({ detail }) => {
+  console.log(detail.type, detail.element?.id, detail.before, detail.after);
+  // Hier z. B. Anwendungszustand aktualisieren oder Daten an das eigene Backend senden.
+});
+```
+
+Der Editor erhält nach `init` die Nachricht `{ action: "load", xml, autosave: 1 }`.
+Bei Änderungen liefert er `{ event: "autosave", xml: "…" }` über `postMessage`.
+Die Seite prüft `origin` und `source`, liest alle Diagrammseiten und vergleicht Formen und Kanten anhand von Seiten-ID und Element-ID.
+Eigene Attribute an `object`-/`UserObject`-Wrappern werden ebenfalls erfasst.
+Komprimierte Diagrammseiten werden mit der nativen `DecompressionStream`-API entpackt.
+
+Die Erkennung liefert **Unterschiede zwischen empfangenen Ständen**, keine direkten internen mxGraph-Ereignisse oder Mausbewegungen.
+Mehrere Bearbeitungen können in einer Nachricht zusammengefasst werden. Beim Verschieben einer Gruppe wird die geänderte Gruppenposition erfasst; unveränderte relative Kindkoordinaten erzeugen keinen zusätzlichen Eintrag.
+Änderungen an Einstellungen, Seiten und Ebenen werden ergänzend pauschal gemeldet, wenn keine Änderung an einer Form oder Kante erkannt wurde.
+Für jede einzelne interne Modelltransaktion wäre eine eigene draw.io-Instanz mit Plugin erforderlich.
+
+Die Seite speichert nur im Arbeitsspeicher. **XML herunterladen** exportiert den zuletzt empfangenen Stand als `.drawio`-Datei.
+Das Protokoll zeigt maximal 200 Einträge; der Zähler zählt alle Änderungen seit dem letzten Leeren.
+
+Protokolldokumentation: https://www.drawio.com/docs/reference/embed-mode/
