@@ -24,21 +24,22 @@ Die Sperre schützt vor versehentlichen Änderungen; über **Bearbeiten → Sper
 kann sie im Editor wieder aufgehoben werden. Sie ist keine Zugriffskontrolle.
 Siehe [draw.io-Elementsperre](https://www.drawio.com/docs/manual/editor/lock-elements/).
 
-In der Bibliothek **Bausteine** steht **Klappe** bereit: ein Rounded Rectangle
-mit der Beschriftung „Klappe“ und der vorbelegten Dateneigenschaft `DisplayText="Klappe"`.
+In der Bibliothek **Bausteine** stehen **Klappe** und **Drehbares Teil** bereit:
+Rounded Rectangles mit der jeweiligen festen Beschriftung und der gleichlautenden,
+vorbelegten Dateneigenschaft `DisplayText`.
 Es wird nur diese Bibliothek angeboten; Standardbibliotheken und das Öffnen
 weiterer eigener Bibliotheken sind deaktiviert. Der automatisch von draw.io
 geladene Notizblock ist ausgeblendet; seine Menüeinträge sind entfernt.
-Die Beschriftung ist durch `editable=0` gegen direktes Bearbeiten gesperrt.
-Der Baustein kann weiterhin verschoben, skaliert, verbunden, kopiert und gelöscht werden.
-`DisplayText` ist ein separates Datenfeld; die sichtbare Beschriftung bleibt „Klappe“.
+Die Beschriftungen sind durch `editable=0` gegen direktes Bearbeiten gesperrt.
+Die Bausteine können weiterhin verschoben, skaliert, gedreht, verbunden, kopiert und gelöscht werden.
+`DisplayText` ist ein separates Datenfeld; die sichtbare Beschriftung bleibt jeweils unverändert.
 Wie andere draw.io-Stile lässt sich dieser Schutz über die Stil- oder XML-Bearbeitung
 bewusst ändern.
 
-- **Klappe** aus **Bausteine** auf die Zeichenfläche ziehen → `element-added`.
+- **Klappe** oder **Drehbares Teil** aus **Bausteine** auf die Zeichenfläche ziehen → `element-added`.
 - Eine selbst hinzugefügte Form verschieben → `element-moved`.
 - Eine Form über ihre Anfasser vergrößern → `element-resized`.
-- Beschriftung einer normalen Form per Doppelklick ändern → `label-changed` (bei **Klappe** gesperrt).
+- Beschriftung einer normalen Form per Doppelklick ändern → `label-changed` (bei **Klappe** und **Drehbares Teil** gesperrt).
 - Füllfarbe oder andere Formatierungen ändern → `style-changed`.
 - Im Kontextmenü einer selbst hinzugefügten Form **Daten bearbeiten** wählen; eigene Attribute wie `fachId` oder `status` anlegen bzw. ändern → `attributes-changed`.
 - Eine Form oder Verbindung löschen → `element-deleted`.
@@ -61,7 +62,7 @@ document.addEventListener("diagram-change", ({ detail }) => {
 
 Vor `init` wird über `configure=1` und eine `configure`-Nachricht die eigene
 Bibliothek aus `EDITOR_CONFIG` geladen. Ihre Vorlagen sind direkt in der HTML-Datei
-definiert (`KLAPPE_XML`); es wird keine weitere Bibliotheksdatei benötigt.
+definiert (`KLAPPE_XML`, `DREHBARES_TEIL_XML`); es wird keine weitere Bibliotheksdatei benötigt.
 
 Der Editor erhält nach `init` eine `load`-Nachricht mit XML, `autosave: 1` und einer initialen `viewbox`, die den Geräteblock mittig in der Zeichenfläche zeigt.
 Bei Änderungen liefert er `{ event: "autosave", xml: "…" }` über `postMessage`.

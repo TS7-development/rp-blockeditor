@@ -86,6 +86,14 @@
         </mxCell>
       </object>
     </root></mxGraphModel>`;
+    const DREHBARES_TEIL_XML = `<mxGraphModel><root>
+      <mxCell id="0"/><mxCell id="1" parent="0"/>
+      <object id="drehbares-teil" label="Drehbares Teil" DisplayText="Drehbares Teil">
+        <mxCell vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;editable=0;">
+          <mxGeometry width="120" height="60" as="geometry"/>
+        </mxCell>
+      </object>
+    </root></mxGraphModel>`;
     const EDITOR_CONFIG = {
       override: true,
       defaultLibraries: "bausteine",
@@ -105,7 +113,10 @@
           libs: [{
             title: { main: "Bausteine" },
             expand: true,
-            data: [{ xml: KLAPPE_XML, w: 120, h: 60, title: "Klappe", tags: "klappe rounded rectangle" }]
+            data: [
+              { xml: KLAPPE_XML, w: 120, h: 60, title: "Klappe", tags: "klappe rounded rectangle" },
+              { xml: DREHBARES_TEIL_XML, w: 120, h: 60, title: "Drehbares Teil", tags: "drehbares teil rounded rectangle" }
+            ]
           }]
         }]
       }]
