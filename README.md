@@ -24,10 +24,18 @@ Die Sperre schützt vor versehentlichen Änderungen; über **Bearbeiten → Sper
 kann sie im Editor wieder aufgehoben werden. Sie ist keine Zugriffskontrolle.
 Siehe [draw.io-Elementsperre](https://www.drawio.com/docs/manual/editor/lock-elements/).
 
-- Form aus der linken Bibliothek auf die Zeichenfläche ziehen → `element-added`.
+In der zusätzlichen Bibliothek **Bausteine** steht **Klappe** bereit: ein Rounded Rectangle
+mit der Beschriftung „Klappe“ und der vorbelegten Dateneigenschaft `DisplayText="Klappe"`.
+Die Beschriftung ist durch `editable=0` gegen direktes Bearbeiten gesperrt.
+Der Baustein kann weiterhin verschoben, skaliert, verbunden, kopiert und gelöscht werden.
+`DisplayText` ist ein separates Datenfeld; die sichtbare Beschriftung bleibt „Klappe“.
+Wie andere draw.io-Stile lässt sich dieser Schutz über die Stil- oder XML-Bearbeitung
+bewusst ändern.
+
+- **Klappe** aus **Bausteine** auf die Zeichenfläche ziehen → `element-added`.
 - Eine selbst hinzugefügte Form verschieben → `element-moved`.
 - Eine Form über ihre Anfasser vergrößern → `element-resized`.
-- Beschriftung per Doppelklick ändern → `label-changed`.
+- Beschriftung einer normalen Form per Doppelklick ändern → `label-changed` (bei **Klappe** gesperrt).
 - Füllfarbe oder andere Formatierungen ändern → `style-changed`.
 - Im Kontextmenü einer selbst hinzugefügten Form **Daten bearbeiten** wählen; eigene Attribute wie `fachId` oder `status` anlegen bzw. ändern → `attributes-changed`.
 - Eine Form oder Verbindung löschen → `element-deleted`.
@@ -47,6 +55,10 @@ document.addEventListener("diagram-change", ({ detail }) => {
   // Hier z. B. Anwendungszustand aktualisieren oder Daten an das eigene Backend senden.
 });
 ```
+
+Vor `init` wird über `configure=1` und eine `configure`-Nachricht die zusätzliche
+Bibliothek aus `EDITOR_CONFIG` geladen. Ihre Vorlagen sind direkt in der HTML-Datei
+definiert (`KLAPPE_XML`); es wird keine weitere Bibliotheksdatei benötigt.
 
 Der Editor erhält nach `init` eine `load`-Nachricht mit XML, `autosave: 1` und einer initialen `viewbox`, die den Geräteblock mittig in der Zeichenfläche zeigt.
 Bei Änderungen liefert er `{ event: "autosave", xml: "…" }` über `postMessage`.

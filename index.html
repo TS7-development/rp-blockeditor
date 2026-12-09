@@ -77,6 +77,33 @@
       </object>
     </root></mxGraphModel></diagram></mxfile>`;
 
+    // Eigene Vorlagen werden beim Einfügen einschließlich ihrer Daten und Stile kopiert.
+    const KLAPPE_XML = `<mxGraphModel><root>
+      <mxCell id="0"/><mxCell id="1" parent="0"/>
+      <object id="klappe" label="Klappe" DisplayText="Klappe">
+        <mxCell vertex="1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;editable=0;">
+          <mxGeometry width="120" height="60" as="geometry"/>
+        </mxCell>
+      </object>
+    </root></mxGraphModel>`;
+    const EDITOR_CONFIG = {
+      override: true,
+      defaultLibraries: "bausteine;general;uml;er;bpmn;flowchart;basic;arrows2",
+      libraries: [{
+        title: { main: "Bausteine" },
+        entries: [{
+          id: "bausteine",
+          title: { main: "Bausteine" },
+          desc: { main: "Vordefinierte Diagrammbausteine" },
+          libs: [{
+            title: { main: "Bausteine" },
+            expand: true,
+            data: [{ xml: KLAPPE_XML, w: 120, h: 60, title: "Klappe", tags: "klappe rounded rectangle" }]
+          }]
+        }]
+      }]
+    };
+
     const editor = document.getElementById("editor");
     const status = document.getElementById("status");
     const log = document.getElementById("log");
@@ -294,7 +321,9 @@
       // Dekomprimierung ist asynchron: Nachrichten streng in Empfangsreihenfolge verarbeiten.
       messageQueue = messageQueue.then(async () => {
         if (message.error) throw new Error(String(message.error));
-        if (message.event === "init") {
+        if (message.event === "configure") {
+          send({ action: "configure", config: EDITOR_CONFIG });
+        } else if (message.event === "init") {
           clearTimeout(loadTimeout);
           previousSnapshot = null;
           await receiveXml(latestXml);
@@ -332,7 +361,7 @@
     const loadTimeout = setTimeout(() => {
       setStatus("Editor lädt noch. Internetverbindung / Blocker prüfen oder Seite neu laden.", "error");
     }, 30000);
-    editor.src = `${EDITOR_ORIGIN}/?embed=1&proto=json&spin=1&libraries=1&lang=de&ui=kennedy&noSaveBtn=1&saveAndExit=0&noExitBtn=1`;
+    editor.src = `${EDITOR_ORIGIN}/?embed=1&proto=json&configure=1&spin=1&libraries=1&lang=de&ui=kennedy&noSaveBtn=1&saveAndExit=0&noExitBtn=1`;
   </script>
 </body>
 </html>
