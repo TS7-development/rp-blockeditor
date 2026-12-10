@@ -326,11 +326,12 @@
       };
 
       for (const edge of edges) {
-        if (edge.attributes.data.autoDeviceConnection !== "1") continue;
         const { source, target } = edge.attributes.cell;
         const sourceElement = after.get(keyFor(edge.pageId, source));
         const targetElement = after.get(keyFor(edge.pageId, target));
-        // Automatische Kanten dürfen ausschließlich Gerät und Komponente / Schnittstelle verbinden.
+        const touchesEndpoint = isEndpoint(sourceElement) || isEndpoint(targetElement);
+        if (edge.attributes.data.autoDeviceConnection !== "1" && !touchesEndpoint) continue;
+        // Auch manuelle Kanten an Komponenten und Schnittstellen dürfen nur zum Gerät führen.
         // Zwei gültige Endpunkt-IDs reichen nach dem Umstecken nicht aus.
         const valid = (source === DEVICE_ID && sourceElement?.type === "vertex" && isEndpoint(targetElement)) ||
           (target === DEVICE_ID && targetElement?.type === "vertex" && isEndpoint(sourceElement));
@@ -338,7 +339,10 @@
           pageChanges(edge.pageId).r.push(edge.id);
         } else {
           const endpoint = source === DEVICE_ID ? targetElement : sourceElement;
-          updateStyle(edge, { dashed: deviceElementType(endpoint) === "schnittstelle" ? "1" : "0" });
+          updateStyle(edge, {
+            dashed: deviceElementType(endpoint) === "schnittstelle" ? "1" : "0",
+            startArrow: "none", endArrow: "none"
+          });
         }
       }
 

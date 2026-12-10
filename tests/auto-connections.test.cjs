@@ -34,7 +34,7 @@ function vertex(id, componentType, pageId = 'page') {
   return { id, pageId, type: 'vertex', attributes: { cell: { parent: 'layer' }, data: componentType ? { componentType } : {} } };
 }
 function edge(id, source, target, automatic = false, pageId = 'page') {
-  return { id, pageId, type: 'edge', style: { dashed: '0' }, rawStyle: 'dashed=0;', attributes: { cell: { parent: 'layer', source, target }, data: automatic ? { autoDeviceConnection: '1' } : {} } };
+  return { id, pageId, type: 'edge', style: { dashed: '0', startArrow: 'none', endArrow: 'none' }, rawStyle: 'dashed=0;startArrow=none;endArrow=none;', attributes: { cell: { parent: 'layer', source, target }, data: automatic ? { autoDeviceConnection: '1' } : {} } };
 }
 function snapshot(...elements) { return new Map(elements.map(el => [key(el.pageId, el.id), el])); }
 const device = vertex('geraet');
@@ -225,11 +225,11 @@ for (const component of [flap, rotating]) {
   }
 }
 
-test('Bewahrt manuelle Komponentenverbindungen bei der Bereinigung automatischer Kanten', () => {
+test('Entfernt auch manuelle Verbindungen zwischen Komponenten', () => {
   const manual = edge('manual', 'flap', 'rotating');
   const invalid = edge('rerouted', 'flap', 'rotating', true);
   const patch = loadApp().build(snapshot(device, flap, rotating, manual, invalid));
-  assert.deepEqual(patch.u.page.cells.r, ['rerouted']);
+  assert.deepEqual(patch.u.page.cells.r, ['manual', 'rerouted']);
   assert.equal(patch.u.page.cells.i.length, 2);
 });
 
@@ -371,4 +371,112 @@ test('Linientyp wird beim Umstecken zwischen Schnittstelle und Komponente angepa
 
 test('Schnittstelle ohne Gerät erzeugt keine Kante', () => {
   assert.equal(loadApp().build(snapshot(interfaceElement('interface', 60, 180))), null);
+});
+
+
+for (const [source, target] of [
+  ['interface', undefined], [undefined, 'interface'],
+  ['interface', 'flap'], ['flap', 'interface'],
+  ['interface', 'other-interface']
+]) {
+  test(`Manuelle Schnittstellenkante ${source} -> ${target} wird bei bestehender Geräteverbindung entfernt`, () => {
+    const item = interfaceElement('interface', 60, 180);
+    const other = interfaceElement('other-interface', 60, 280);
+    const invalid = edge('manual', source, target);
+    const patch = loadApp().build(snapshot(positionedDevice, item, other, flap, invalid,
+      interfaceEdge('valid', item.id), interfaceEdge('valid-other', other.id),
+      edge('valid-flap', 'geraet', 'flap', true)));
+    assert.deepEqual(patch.u.page.cells.r, ['manual']);
+    assert.deepEqual(patch.u.page.cells.i, []);
+  });
+}
+
+for (const [source, target] of [['interface', undefined], [undefined, 'interface']]) {
+  test(`Lose manuelle Schnittstellenkante ${source} -> ${target} wird durch Geräteverbindung ersetzt`, () => {
+    const item = interfaceElement('interface', 60, 180);
+    const patch = loadApp().build(snapshot(positionedDevice, item, edge('manual', source, target)));
+    assert.deepEqual(patch.u.page.cells.r, ['manual']);
+    assert.equal(patch.u.page.cells.i.length, 1);
+    const connection = patch.u.page.cells.i[0];
+    assert.equal(connection.source, 'geraet');
+    assert.equal(connection.target, item.id);
+    assert.equal(parseStyle(connection.style).dashed, '1');
+  });
+}
+
+for (const [source, target] of [['interface', 'geraet'], ['geraet', 'interface']]) {
+  test(`Manuelle Geräteverbindung ${source} -> ${target} bleibt gestrichelt ohne Pfeilspitzen erhalten`, () => {
+    const item = interfaceElement('interface', 60, 180);
+    const manual = edge('manual', source, target);
+    manual.rawStyle = 'dashed=0;startArrow=classic;endArrow=classic;strokeColor=#ff0000;';
+    manual.style = parseStyle(manual.rawStyle);
+    const app = loadApp();
+    const patch = app.build(snapshot(positionedDevice, item, manual));
+    assert.deepEqual(patch.u.page.cells.r, []);
+    assert.deepEqual(patch.u.page.cells.i, []);
+    const styleText = patch.u.page.cells.u.manual.style;
+    const style = parseStyle(styleText);
+    assert.equal(style.dashed, '1');
+    assert.equal(style.startArrow, 'none');
+    assert.equal(style.endArrow, 'none');
+    assert.equal(style.strokeColor, '#ff0000');
+    assert.equal(app.build(snapshot(positionedDevice, item, { ...manual, rawStyle: styleText, style })), null);
+  });
+}
+
+
+for (const component of [flap, rotating]) {
+  for (const [source, target] of [[component.id, undefined], [undefined, component.id]]) {
+    for (const hasConnection of [true, false]) {
+      test(`${component.attributes.data.componentType}: Lose manuelle Kante ${source} -> ${target}, Geräteverbindung vorhanden: ${hasConnection}`, () => {
+        const valid = edge('valid', 'geraet', component.id, true);
+        const patch = loadApp().build(snapshot(device, component, edge('loose', source, target),
+          ...(hasConnection ? [valid] : [])));
+        assert.deepEqual(patch.u.page.cells.r, ['loose']);
+        assert.equal(patch.u.page.cells.i.length, hasConnection ? 0 : 1);
+        if (!hasConnection) {
+          const replacement = patch.u.page.cells.i[0];
+          assert.equal(replacement.source, 'geraet');
+          assert.equal(replacement.target, component.id);
+          const style = parseStyle(replacement.style);
+          assert.equal(style.dashed, '0');
+          assert.equal(style.startArrow, 'none');
+          assert.equal(style.endArrow, 'none');
+        }
+      });
+    }
+  }
+  for (const [source, target] of [[component.id, 'geraet'], ['geraet', component.id]]) {
+    test(`${component.attributes.data.componentType}: Manuelle Geräteverbindung ${source} -> ${target} wird durchgezogen ohne Pfeilspitzen`, () => {
+      const manual = edge('manual', source, target);
+      manual.rawStyle = 'dashed=1;startArrow=classic;endArrow=classic;strokeColor=#ff0000;';
+      manual.style = parseStyle(manual.rawStyle);
+      const app = loadApp();
+      const patch = app.build(snapshot(device, component, manual));
+      assert.deepEqual(patch.u.page.cells.r, []);
+      assert.deepEqual(patch.u.page.cells.i, []);
+      const styleText = patch.u.page.cells.u.manual.style;
+      const style = parseStyle(styleText);
+      assert.equal(style.dashed, '0');
+      assert.equal(style.startArrow, 'none');
+      assert.equal(style.endArrow, 'none');
+      assert.equal(style.strokeColor, '#ff0000');
+      assert.equal(app.build(snapshot(device, component, { ...manual, rawStyle: styleText, style })), null);
+    });
+  }
+}
+
+test('Bereinigt lose Kanten auch bei älteren Komponenten mit DisplayText', () => {
+  const legacy = vertex('legacy');
+  legacy.attributes.data.DisplayText = 'Klappe';
+  const patch = loadApp().build(snapshot(device, legacy, edge('loose', legacy.id, undefined)));
+  assert.deepEqual(patch.u.page.cells.r, ['loose']);
+  assert.equal(patch.u.page.cells.i[0].target, legacy.id);
+});
+
+test('Manuelle Linien ohne unterstützten Baustein bleiben erhalten', () => {
+  const first = vertex('other-1');
+  const second = vertex('other-2');
+  assert.equal(loadApp().build(snapshot(device, first, second,
+    edge('loose', first.id, undefined), edge('connected', first.id, second.id))), null);
 });

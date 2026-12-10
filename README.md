@@ -70,7 +70,11 @@ zusätzlich über `DisplayText` erkannt. Auf Seiten ohne Geräteblock wird keine
 Verbindung erzeugt. Automatisch erzeugte Kanten werden entfernt, sobald sie nicht
 mehr Gerät und eine unterstützte Komponente oder Schnittstelle verbinden – auch wenn beide Enden an
 existierende Elemente angedockt sind, etwa nach Umstecken auf eine andere Komponente.
-Manuell angelegte Linien bleiben erhalten. Nur eine Reparatur wird gleichzeitig gesendet,
+Auch manuell gezogene Linien an Komponenten und Schnittstellen werden geprüft: Lose Enden
+und Verbindungen zu anderen Bausteinen werden entfernt. Gültige Geräteverbindungen werden
+ohne Pfeilspitzen dargestellt: durchgezogen für Komponenten, gestrichelt für Schnittstellen.
+Sonstige manuell angelegte Linien bleiben erhalten.
+Nur eine Reparatur wird gleichzeitig gesendet,
 damit aufeinanderfolgende Editor-Nachrichten keine doppelten Verbindungen erzeugen.
 
 - **Klappe** oder **Drehbares Teil** aus **Bausteine** auf die Zeichenfläche ziehen → `element-added` für den Baustein und anschließend für die Verbindung.
